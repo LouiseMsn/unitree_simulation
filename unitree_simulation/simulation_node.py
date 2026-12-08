@@ -43,8 +43,10 @@ class UnitreeSimulation(Node):
             from unitree_simulation.bullet_wrapper import BulletWrapper
 
             self.simulator = BulletWrapper(self.robot)
+        elif simulator_name == "mujoco":
+            pass
         else:
-            self.get_logger().error("Simulation tool not recognized, please set parameter to 'simple' or 'pybullet'.")
+            self.get_logger().error("Simulation tool not recognized, please set parameter to 'mujoco' or 'pybullet'.")
             exit()
 
         ########################## Initial state
@@ -155,7 +157,7 @@ class UnitreeSimulation(Node):
         odometry_msg.twist.twist.angular.z = self.v_current[5]
         self.odometry_publisher.publish(odometry_msg)
 
-        # Forwar odometry on tf
+        # Forward odometry on tf
         transform_msg.header.stamp = timestamp
         transform_msg.header.frame_id = "odom"
         transform_msg.child_frame_id = "base"

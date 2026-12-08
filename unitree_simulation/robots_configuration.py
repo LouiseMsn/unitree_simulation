@@ -1,12 +1,16 @@
-from unitree_description import (
-    GO2_DESCRIPTION_URDF_PATH,
-    G1_LOCKED_WAIST_DESCRIPTION_URDF_PATH,
-    G1_UNLOCKED_WAIST_DESCRIPTION_URDF_PATH,
-)
 from abc import ABC, abstractmethod
-from unitree_go.msg import LowState as LowStateGo2, LowCmd as LowCmdGo2
-from unitree_hg.msg import LowState as LowStateG1, LowCmd as LowCmdG1
-from typing import List
+
+from unitree_description import (
+    G1_LOCKED_WAIST_DESCRIPTION_MJCF_PATH,
+    G1_LOCKED_WAIST_DESCRIPTION_URDF_PATH,
+    G1_UNLOCKED_WAIST_DESCRIPTION_MJCF_PATH,
+    G1_UNLOCKED_WAIST_DESCRIPTION_URDF_PATH,
+    GO2_DESCRIPTION_URDF_PATH,
+)
+from unitree_go.msg import LowCmd as LowCmdGo2
+from unitree_go.msg import LowState as LowStateGo2
+from unitree_hg.msg import LowCmd as LowCmdG1
+from unitree_hg.msg import LowState as LowStateG1
 
 
 class RobotConfigurationAbstract(ABC):
@@ -34,20 +38,26 @@ class RobotConfigurationAbstract(ABC):
 
     @property
     @abstractmethod
-    def q_start(self) -> List[float]:
+    def q_start(self) -> list[float]:
         """Initial configuration vector [base position, orientation quaternion, joint angles]."""
         pass
 
     @property
     @abstractmethod
-    def joint_names(self) -> List[str]:
+    def anchor_link(self) -> str:
+        """Name of the link to anchor to when starting the simulation"""
+        pass
+
+    @property
+    @abstractmethod
+    def joint_names(self) -> list[str]:
         """Ordered list of joint names."""
         pass
 
     @property
     @abstractmethod
-    def feet_sensors_names(self) -> List[str]:
-        """List of foot sensor names, if any."""
+    def feet_sensors_names(self) -> list[str]:
+        """list of foot sensor names, if any."""
         pass
 
     @property
@@ -128,19 +138,27 @@ class G1Configuration(RobotConfigurationAbstract):
         return G1_LOCKED_WAIST_DESCRIPTION_URDF_PATH if self._locked_waist else G1_UNLOCKED_WAIST_DESCRIPTION_URDF_PATH
 
     @property
-    def locked_waist(self) -> List[float]:
+    def mjcf_path(self) -> str:
+        return G1_LOCKED_WAIST_DESCRIPTION_MJCF_PATH if self._locked_waist else G1_UNLOCKED_WAIST_DESCRIPTION_MJCF_PATH
+
+    @property
+    def locked_waist(self) -> list[float]:
         return self._locked_waist
 
     @property
-    def q_start(self) -> List[float]:
+    def q_start(self) -> list[float]:
         return self._q_start
 
     @property
-    def joint_names(self) -> List[str]:
+    def anchor_link(self) -> str:
+        return "torso_link"
+
+    @property
+    def joint_names(self) -> list[str]:
         return self._joint_names
 
     @property
-    def feet_sensors_names(self) -> List[str]:
+    def feet_sensors_names(self) -> list[str]:
         return []
 
     @property
@@ -188,15 +206,19 @@ class Go2Configuration(RobotConfigurationAbstract):
         return GO2_DESCRIPTION_URDF_PATH
 
     @property
-    def q_start(self) -> List[float]:
+    def q_start(self) -> list[float]:
         return self._q_start
 
     @property
-    def joint_names(self) -> List[str]:
+    def anchor_link(self) -> str:
+        return "base_link"
+
+    @property
+    def joint_names(self) -> list[str]:
         return self._joint_names
 
     @property
-    def feet_sensors_names(self) -> List[str]:
+    def feet_sensors_names(self) -> list[str]:
         return ["FR_foot", "FL_foot", "RR_foot", "RL_foot"]
 
     @property

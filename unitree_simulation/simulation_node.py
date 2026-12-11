@@ -3,12 +3,12 @@ from rclpy.node import Node
 from std_msgs.msg import Empty
 from nav_msgs.msg import Odometry
 import numpy as np
-from scipy.spatial.transform import Rotation as R
 
 from tf2_ros import TransformBroadcaster
 from geometry_msgs.msg import TransformStamped
 from unitree_simulation.abstract_wrapper import AbstractSimulatorWrapper
 from unitree_simulation.robots_configuration import RobotConfigurationAbstract
+import time
 
 
 class UnitreeSimulation(Node):
@@ -29,10 +29,12 @@ class UnitreeSimulation(Node):
             from unitree_simulation.robots_configuration import G1Configuration
 
             self.robot = G1Configuration(lock_waist)
+
         elif robot_name.lower() == "go2":
             from unitree_simulation.robots_configuration import Go2Configuration
 
             self.robot = Go2Configuration()
+
         else:
             self.get_logger().error("Robot name not recognized, please set parameter to 'g1' or 'go2'.")
             exit()
@@ -43,16 +45,20 @@ class UnitreeSimulation(Node):
             from unitree_simulation.bullet_wrapper import BulletWrapper
 
             self.simulator = BulletWrapper(self.robot)
+
         elif simulator_name == "mujoco":
-            pass
+            from unitree_simulation.mujoco_wrapper import MujocoWrapper
+
+            self.simulator = MujocoWrapper(self.robot)
+
         else:
             self.get_logger().error("Simulation tool not recognized, please set parameter to 'mujoco' or 'pybullet'.")
             exit()
 
         ########################## Initial state
-        self.q_current = np.zeros(7 + self.robot.n_dof)
-        self.v_current = np.zeros(6 + self.robot.n_dof)
-        self.a_current = np.zeros(6 + self.robot.n_dof)
+        self.q_current = np.zeros(self.robot.n_dof)
+        self.v_current = np.zeros(self.robot.n_dof)
+        self.a_current = np.zeros(self.robot.n_dof)
         self.f_current = np.zeros(len(self.robot.feet_sensors_names))
 
         ########################### State publisher
@@ -78,6 +84,7 @@ class UnitreeSimulation(Node):
 
         ########################## Update loop
         self.timer = self.create_timer(self.robot.high_level_period, self.update)
+        # self.timer_update_sim = self.create_timer(self.robot.high_level_period, self.simulator.update_sim())
 
     def update(self):
         ## Control robot
@@ -90,12 +97,15 @@ class UnitreeSimulation(Node):
         for _ in range(self.robot.low_level_sub_step):
             # Iterate to simulate motor internal controller
             tau_cmd = (
-                tau_des
-                - np.multiply(self.q_current[7:] - q_des, kp_des)
-                - np.multiply(self.v_current[6:] - v_des, kd_des)
+                tau_des - np.multiply(self.q_current - q_des, kp_des) - np.multiply(self.v_current - v_des, kd_des)
             )
             # Simulator outputs base velocity and acceleration in local frame
-            self.q_current, self.v_current, self.a_current, self.f_current = self.simulator.step(tau_cmd)
+            self.q_current, self.v_current, self.a_current, self.f_current, self.imu_current = self.simulator.step(
+                tau_cmd
+            )
+            start = time.time()
+            self.simulator.viewer.sync()
+            self.get_logger().info(f"dt: {time.time() - start}")
 
         ## Send proprioceptive measures (LowState)
         low_msg = self.robot.lowstate_msgs_type()
@@ -107,32 +117,25 @@ class UnitreeSimulation(Node):
         # Format motor readings
         for joint_idx in range(self.robot.n_dof):
             low_msg.motor_state[joint_idx].mode = 1
-            low_msg.motor_state[joint_idx].q = self.q_current[7 + joint_idx]
-            low_msg.motor_state[joint_idx].dq = self.v_current[6 + joint_idx]
+            low_msg.motor_state[joint_idx].q = self.q_current[joint_idx]
+            low_msg.motor_state[joint_idx].dq = self.v_current[joint_idx]
 
+        # TODO adapt to mujoco
         # Contact sensors reading
-        if len(self.robot.feet_sensors_names) > 0:
-            low_msg.foot_force = [int(self.robot.foot_force_to_val(force)) for force in self.f_current]
+        # if len(self.robot.feet_sensors_names) > 0:
+        #     low_msg.foot_force = [int(self.robot.foot_force_to_val(force)) for force in self.f_current]
 
         # Format IMU
-        quat_xyzw = self.q_current[3:7].tolist()
-        l_angular_vel = self.v_current[3:6]  # In local frame
-        l_linear_acc = self.a_current[0:3]  # In local frame
+        quat_xyzw = self.imu_current[1]
+        l_angular_vel = self.imu_current[2]  # In local frame ?
+        l_linear_acc = self.imu_current[4]  # In local frame ?
 
         # Rearrange quaternion
-        quat_wxyz = quat_xyzw[-1:] + quat_xyzw[:-1]
-        low_msg.imu_state.quaternion = quat_wxyz
-
-        # Convert gravity from world to local frame
-        rot_mat = R.from_quat(quat_xyzw).as_matrix()
-        gravity = rot_mat @ np.array(
-            [0, 0, 9.81]
-        )  # This seems wrong. Proper computation should be done between base and imu frame
-
-        imu_acc = l_linear_acc + gravity
+        quat_wxyz = np.concatenate((quat_xyzw[-1:], quat_xyzw[:-1]))
+        low_msg.imu_state.quaternion = quat_wxyz.astype(np.float32)
 
         low_msg.imu_state.gyroscope = l_angular_vel.astype(np.float32)
-        low_msg.imu_state.accelerometer = imu_acc.astype(np.float32)
+        low_msg.imu_state.accelerometer = l_linear_acc.astype(np.float32)
 
         # Publish message
         self.lowstate_publisher.publish(low_msg)

@@ -56,6 +56,13 @@ class RobotConfigurationAbstract(ABC):
 
     @property
     @abstractmethod
+    def imu_sensors_names(self) -> dict[str:str]:
+        """list of the sensors of the imu, as defined in the mjcf of the robot
+        The sensors ar ordered : pos, quat, ang_vel, lin_vel, accel"""
+        pass
+
+    @property
+    @abstractmethod
     def feet_sensors_names(self) -> list[str]:
         """list of foot sensor names, if any."""
         pass
@@ -156,6 +163,16 @@ class G1Configuration(RobotConfigurationAbstract):
     @property
     def joint_names(self) -> list[str]:
         return self._joint_names
+
+    @property
+    def imu_sensors_names(self) -> list[str]:
+        return [
+            "imu-torso-pos",  # pos
+            "imu-torso-quat",  # quat
+            "imu-torso-angular-velocity",  # ang_vel = gyro
+            "imu-torso-linear-vel",  # lin_vel
+            "imu-torso-linear-acceleration",  # accel
+        ]
 
     @property
     def feet_sensors_names(self) -> list[str]:
